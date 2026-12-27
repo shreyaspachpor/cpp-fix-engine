@@ -1,89 +1,23 @@
-# Build directories
-build/
-build_msvc/
-build-*/
-out/
+# Build output
+/build*/
+/out/
+compile_commands.json
 
-# Vendored third-party headers (download via script or CMake FetchContent)
-include/json.hpp
-
-# Per-account risk configs — contain sensitive financial data, never commit
-config/risk_*.json
-
-# QuickFIX local session files
+# Runtime files
+*.journal
+*.log
 fix_store/
 fix_log/
-fix_store_*/
-fix_log_*/
 
-# Compiled Object files
-*.o
-*.obj
-*.slo
-*.lo
+# Python
+__pycache__/
+*.pyc
 
-# Executables
-*.exe
-*.out
-*.app
-
-# CMake
-CMakeCache.txt
-CMakeFiles/
-CMakeScripts/
-install_manifest.txt
-compile_commands.json
-CTestTestfile.cmake
-_deps/
-*.cmake
-!CMakeLists.txt
-
-# Visual Studio Code
-.vscode/
-*.code-workspace
+# Editors and OS
 .vs/
-
-# Visual Studio
-*.user
-*.suo
-*.userosscache
-*.sln.docstates
-
-# Libraries
-*.lib
-*.a
-*.la
-*.so
-*.so.*
-*.dylib
-*.dll
-
-# Precompiled Headers
-*.gch
-*.pch
-
-# Debug files
-*.dSYM/
-*.su
-*.idb
-*.pdb
-
-# OS files
+.vscode/
+.idea/
+.cache/
+*.swp
 .DS_Store
 Thumbs.db
-
-# Logs
-*.log
-
-# Backup files
-*~
-*.bak
-*.swp
-*.swo
-
-# IDE files
-.idea/
-*.iml
-
-# Performance benchmark reports (local only)
-performance_benchmark_report.md
