@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Exchange</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="js/boot.js"></script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body class="offline">
+  <header class="top">
+    <h1 class="sr-only">Exchange dashboard</h1>
+    <nav id="symbols" aria-label="Instruments"></nav>
+    <div class="stats">
+      <span class="last" id="q-last" title="Last price">–</span>
+      <dl>
+        <div><dt>Change</dt><dd id="q-change">–</dd></div>
+        <div><dt>High since load</dt><dd id="q-high">–</dd></div>
+        <div><dt>Low since load</dt><dd id="q-low">–</dd></div>
+        <div><dt>Volume</dt><dd id="q-volume">–</dd></div>
+      </dl>
+    </div>
+    <div class="top-end">
+      <span class="conn"><i aria-hidden="true"></i><span id="conn">Connecting</span></span>
+      <button type="button" class="tool icon" id="theme">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="chart" aria-label="Chart">
+      <div class="head">
+        <div class="switch" role="group" aria-label="Chart type">
+          <button type="button" data-view="candles" aria-pressed="false">Candles</button>
+          <button type="button" data-view="heatmap" aria-pressed="true" title="Grey shading is resting size at each price over time. Dots are trades: green bought, red sold. Lines are the best bid and ask.">Heatmap</button>
+        </div>
+        <div class="switch" role="group" aria-label="Candle interval" data-for="candles">
+          <button type="button" data-interval="1" aria-pressed="false">1s</button>
+          <button type="button" data-interval="5" aria-pressed="true">5s</button>
+          <button type="button" data-interval="15" aria-pressed="false">15s</button>
+          <button type="button" data-interval="60" aria-pressed="false">1m</button>
+        </div>
+      </div>
+      <div class="plot" id="plot">
+        <canvas id="heatmap" role="img" aria-label="Liquidity heatmap" data-for="heatmap"></canvas>
+        <canvas id="candles" role="img" aria-label="Candlestick chart" data-for="candles" hidden></canvas>
+        <p class="readout" id="readout" data-for="candles" hidden></p>
+        <p class="chart-note" id="chart-note" hidden></p>
+        <p class="tip" id="tip" hidden></p>
+      </div>
+    </section>
+
+    <div class="split s-book" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize order book" aria-controls="depth" data-resize="--book-w"></div>
+
+    <div class="depth" id="depth">
+      <section id="book-panel" aria-labelledby="book-title">
+        <div class="head">
+          <h2 id="book-title">Order book</h2>
+          <label class="end">Group <select id="grouping"></select></label>
+        </div>
+        <div class="columns" aria-hidden="true"><span>Price</span><span class="num">Size</span><span class="num">Total</span></div>
+        <div id="asks" class="asks"></div>
+        <p class="spread" id="spread"></p>
+        <div id="bids"></div>
+      </section>
+    </div>
+
+    <div class="split s-side" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize order ticket" aria-controls="side" data-resize="--ticket-w"></div>
+
+    <aside class="side" id="side">
+      <form id="ticket" novalidate aria-label="New order" autocomplete="off">
+        <fieldset id="ticket-fields" disabled>
+          <div class="seg sides" role="radiogroup" aria-label="Side">
+            <label class="buy"><input type="radio" name="side" value="BUY" checked><span>Buy</span></label>
+            <label class="sell"><input type="radio" name="side" value="SELL"><span>Sell</span></label>
+          </div>
+          <div class="pair">
+            <div class="seg" role="radiogroup" aria-label="Order type">
+              <label><input type="radio" name="type" value="LIMIT" checked><span>Limit</span></label>
+              <label><input type="radio" name="type" value="MARKET"><span>Market</span></label>
+            </div>
+            <div class="seg" role="radiogroup" aria-label="Time in force">
+              <label title="Good for the day"><input type="radio" name="tif" value="DAY" checked><span>Day</span></label>
+              <label title="Immediate or cancel"><input type="radio" name="tif" value="IOC"><span>IOC</span></label>
+              <label title="Fill or kill"><input type="radio" name="tif" value="FOK"><span>FOK</span></label>
+            </div>
+          </div>
+          <label class="field">Price (₹)<input name="price" inputmode="decimal"></label>
+          <label class="field">Quantity<input name="quantity" inputmode="numeric" value="100"></label>
+          <div class="seg percent" role="group" aria-label="Quantity as a share of available margin">
+            <button type="button" data-percent="25">25%</button>
+            <button type="button" data-percent="50">50%</button>
+            <button type="button" data-percent="75">75%</button>
+            <button type="button" data-percent="100">100%</button>
+          </div>
+          <p class="estimate" id="estimate">–</p>
+          <button type="submit" id="submit" class="buy">Buy</button>
+        </fieldset>
+        <p class="hint" id="tif-hint"></p>
+        <p id="result"></p>
+      </form>
+
+      <section class="tape" aria-labelledby="tape-title">
+        <div class="head"><h2 id="tape-title">Trades</h2></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th scope="col">Time</th><th scope="col" class="num">Price</th><th scope="col" class="num">Qty</th><th scope="col" class="num">Side</th></tr></thead>
+            <tbody id="tape-body"></tbody>
+          </table>
+          <p class="empty" id="tape-empty">No trades yet in this symbol.</p>
+        </div>
+      </section>
+    </aside>
+
+    <div class="split s-blotter" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize orders panel" aria-controls="blotter" data-resize="--blotter-h"></div>
+
+    <section class="blotter" id="blotter" aria-label="Orders and positions">
+      <div class="head">
+        <div role="tablist" aria-label="Orders and positions">
+          <button type="button" role="tab" id="tab-open" aria-controls="panel-open" aria-selected="true">Open orders <span id="open-count">0</span></button>
+          <button type="button" role="tab" id="tab-past" aria-controls="panel-past" aria-selected="false" tabindex="-1">Order history <span id="past-count">0</span></button>
+          <button type="button" role="tab" id="tab-positions" aria-controls="panel-positions" aria-selected="false" tabindex="-1">Positions <span id="positions-count">0</span></button>
+        </div>
+        <p id="orders-note"></p>
+        <dl class="totals end">
+          <div><dt>Profit and loss</dt><dd id="a-pnl">–</dd></div>
+          <div><dt>Margin available</dt><dd id="a-margin">–</dd></div>
+        </dl>
+        <button type="button" class="tool" id="cancel-all" disabled>Cancel all</button>
+      </div>
+      <div class="scroll" role="tabpanel" id="panel-open" aria-labelledby="tab-open" tabindex="0">
+        <table id="open-table" hidden></table>
+        <p class="empty" id="open-empty">No open orders. Click a price in the book or on the chart to start one.</p>
+      </div>
+      <div class="scroll" role="tabpanel" id="panel-past" aria-labelledby="tab-past" tabindex="0" hidden>
+        <table id="past-table" hidden></table>
+        <p class="empty" id="past-empty">Filled and cancelled orders will be listed here.</p>
+      </div>
+      <div class="scroll" role="tabpanel" id="panel-positions" aria-labelledby="tab-positions" tabindex="0" hidden>
+        <table id="positions-table" hidden></table>
+        <p class="empty" id="positions-empty">No positions. A filled order will show here with its profit and loss.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <dl>
+      <div><dt>Requests/s</dt><dd id="s-rps">–</dd></div>
+      <div><dt>Engine latency p50</dt><dd id="s-p50">–</dd></div>
+      <div><dt>p99</dt><dd id="s-p99">–</dd></div>
+    </dl>
+    <div class="sim" id="sim" hidden>
+      <button type="button" class="tool" id="sim-pause">Pause market</button>
+      <label>Speed
+        <select id="sim-speed">
+          <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option>
+          <option value="2">2×</option><option value="5">5×</option><option value="10">10×</option>
+        </select>
+      </label>
+    </div>
+    <button type="button" class="tool end" popovertarget="shortcuts">Shortcuts</button>
+  </footer>
+
+  <div id="shortcuts" popover>
+    <h2>Shortcuts</h2>
+    <dl>
+      <div><dt><kbd>B</kbd> <kbd>S</kbd></dt><dd>Buy or sell</dd></div>
+      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Price by one tick, or quantity by 10 in its field. Shift for ten times.</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>Send the order</dd></div>
+      <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Change instrument</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Clear the order</dd></div>
+    </dl>
+  </div>
+
+  <p class="sr-only" id="announcer" aria-live="polite"></p>
+</body>
+</html>
