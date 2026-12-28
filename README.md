@@ -2,7 +2,8 @@
 
 A working stock exchange in C++17: a multi-symbol matching engine with pre-trade risk
 checks, a FIX 4.2 gateway for trading clients, and a live trading terminal in the browser.
-It is one program with no services to install, and it runs on Linux and Windows.
+It is one program with no services to install. It is tested on Linux and written to run on
+Windows too, though the Windows build has not been verified yet.
 
 ![The trading terminal with a simulated market](docs/images/terminal.png)
 
@@ -12,7 +13,7 @@ You need CMake 3.16+, Git and a C++17 compiler (GCC, Clang or Visual Studio 2022
 downloads and builds everything else. The first build takes a few minutes, mostly QuickFIX.
 
 ```
-scripts/run_demo.sh        # Linux, macOS
+scripts/run_demo.sh        # Linux
 scripts\run_demo.bat       # Windows
 ```
 
@@ -49,6 +50,9 @@ failing to cancel another's order.
 * **Accounts:** live positions, average cost, realised and unrealised P&L.
 * **Recovery:** a checksummed command journal rebuilds books, orders and positions after a
   restart (`--journal exchange.journal`).
+* **Trading terminal:** a heatmap of resting orders over time, candles with volume, the order
+  book, an order ticket, and open orders, history and positions. Orders can be edited and
+  cancelled in place. Plain JavaScript with no build step; dark and light themes.
 * **Simulated market:** two market makers and a taker, with pause and speed controls.
 
 ## Design in brief
