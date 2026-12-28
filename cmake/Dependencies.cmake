@@ -32,7 +32,10 @@ if(EXCH_BUILD_FIX)
   # Pinned past v1.15.1, whose headers do not compile as C++17.
   FetchContent_Declare(quickfix
     GIT_REPOSITORY https://github.com/quickfix/quickfix.git
-    GIT_TAG 386ce46e917ae494ab6e90b1be90fd421cdbe3f9)
+    GIT_TAG 386ce46e917ae494ab6e90b1be90fd421cdbe3f9
+    GIT_CONFIG core.autocrlf=false
+    PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH=${CMAKE_CURRENT_LIST_DIR}/quickfix.patch
+      -P ${CMAKE_CURRENT_LIST_DIR}/ApplyPatch.cmake)
   set(QUICKFIX_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(QUICKFIX_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(QUICKFIX_TESTS OFF CACHE BOOL "" FORCE)

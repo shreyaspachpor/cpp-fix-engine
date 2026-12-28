@@ -40,6 +40,7 @@ namespace {
 // Far beyond any real book, so a mirror built from it is complete.
 constexpr std::size_t kAllLevels = 1'000'000;
 constexpr std::size_t kMaxSubscriptionsPerSession = 64;
+constexpr double kMaxHeartbeatSeconds = 24 * 60 * 60;
 // How long stop() waits for Logout replies, and then for dropped connections to end.
 constexpr std::chrono::milliseconds kLogoutGrace{1500};
 constexpr std::chrono::milliseconds kDropGrace{1000};
@@ -266,7 +267,16 @@ public:
 
     void toAdmin(FIX::Message&, const FIX::SessionID&) override {}
     void toApp(FIX::Message&, const FIX::SessionID&) override {}
-    void fromAdmin(const FIX::Message&, const FIX::SessionID&) override {}
+
+    // QuickFIX stores HeartBtInt without checking it and fails later, when it is first used.
+    void fromAdmin(const FIX::Message& message, const FIX::SessionID&) override {
+        if (message.getHeader().getField(FIX::FIELD::MsgType) != FIX::MsgType_Logon) return;
+        const double seconds =
+            to_number(optional_field(message, FIX::FIELD::HeartBtInt).value_or(""));
+        if (!(seconds >= 0 && seconds <= kMaxHeartbeatSeconds) || seconds != std::floor(seconds)) {
+            throw FIX::RejectLogon("HeartBtInt must be a whole number from 0 to 86400");
+        }
+    }
 
     void fromApp(const FIX::Message& message, const FIX::SessionID& id) override {
         try {

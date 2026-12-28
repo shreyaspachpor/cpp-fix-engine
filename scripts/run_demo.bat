@@ -10,9 +10,18 @@ cmake --build build --config Release --parallel --target exchange_server || goto
 set "SERVER=build\Release\exchange_server.exe"
 if not exist "%SERVER%" set "SERVER=build\exchange_server.exe"
 
-start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:8080"
+set "PORT=8080"
+set "PREVIOUS="
+for %%a in (%*) do call :find_port %%a
+
+start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:%PORT%"
 "%SERVER%" --demo %*
 exit /b %errorlevel%
+
+:find_port
+if "%PREVIOUS%"=="--port" set "PORT=%~1"
+set "PREVIOUS=%~1"
+exit /b 0
 
 :failed
 echo Build failed. You need CMake 3.16 or later, Git and Visual Studio 2022 with the C++ workload.

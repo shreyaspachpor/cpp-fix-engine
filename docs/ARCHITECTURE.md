@@ -324,13 +324,24 @@ Each entry gives the choice, the reason, what else was possible, and what the ch
   leaves the client with a wrong view and no warning. A disconnect is visible and recoverable.
 * **Cost:** freeing a thread blocked inside QuickFIX needs its socket, which QuickFIX keeps
   private. `src/fix/fix_outbox.cpp` reaches it through an explicit template instantiation, so
-  that file is tied to the pinned QuickFIX version. An upstream patch would be cleaner.
+  that file is tied to the pinned QuickFIX version. An accessor in QuickFIX would be cleaner.
 
 **QuickFIX for the FIX session layer**
 * **Why:** logon, heartbeats, sequence numbers and gap handling are intricate and well solved.
   The interesting work here is the exchange itself.
 * **Alternatives:** writing the session layer gives full control and probably lower latency.
-* **Cost:** a slow first build and some allocation per message.
+* **Cost:** a slow first build and some allocation per message. It also trusts its peers more
+  than an open port allows, so the build applies a small patch, described next.
+
+**A patch for QuickFIX's sockets**
+* **Why:** fuzzing the FIX port showed that one bad logon could end the process, that a burst
+  of connections could stop all further logons, and that a socket could be closed twice, which
+  can cut off another client. None of this can be fixed from outside the library.
+  `cmake/quickfix.patch` lists every fix, and the end-to-end tests attack the server in the
+  same ways.
+* **Alternatives:** a fork would hide the changes among QuickFIX's own code. A patch keeps them
+  short enough to review.
+* **Cost:** the patch has to be checked again whenever the pinned version changes.
 
 **Server-sent events for the browser**
 * **Why:** live data flows one way, from server to browser. Server-sent events do that over
@@ -392,7 +403,8 @@ Each entry gives the choice, the reason, what else was possible, and what the ch
 
 **Tests over a real FIX connection**
 * **Why:** the first version's worst bugs, such as reports sent to every client, sat between
-  the parts, where unit tests do not look.
+  the parts, where unit tests do not look. Some of these tests are hostile: malformed logons,
+  endless messages, silent connections and more connections than the server can hold.
 
 **Sanitizers in CI**
 * **Why:** data races and memory errors often pass ordinary tests. They run with FIX
@@ -403,7 +415,9 @@ Each entry gives the choice, the reason, what else was possible, and what the ch
 * There is one copy of the exchange and no failover.
 * A FIX client is identified by its CompID alone. There are no passwords or encryption.
 * A FIX resend request is answered with a gap fill, not the original messages.
-* Closed orders and used ClOrdIDs stay in memory until a restart.
+* Closed orders and used ClOrdIDs stay in memory until a restart, because a reused ClOrdID has
+  to be refused. The simulated market at normal speed uses about 200 MB an hour, mostly for the
+  IDs of its constant re-quotes. A real venue clears them at the end of each trading day.
 * Only accepted commands are journaled, so the ClOrdID of a refused request can be used again
   after a restart.
 * There are no trading sessions, auctions or end-of-day processing. Day orders stay open
