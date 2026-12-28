@@ -57,11 +57,13 @@ failing to cancel another's order.
 
 ## Design in brief
 
-```
- FIX clients ──► FixGateway ─┐                       ┌─► FixGateway
-                             ├─► Exchange ─► EventDispatcher
- Browser ─────► WebGateway ──┤      │                └─► WebGateway
- MarketSimulator ────────────┘      └─► Journal
+```mermaid
+flowchart LR
+    fix["FIX clients"] --> fg["FixGateway"] --> ex["Exchange<br/>risk, then matching"]
+    br["Browser"] --> wg["WebGateway"] --> ex
+    sim["MarketSimulator"] --> ex
+    ex --> j[("Journal")]
+    ex --> d["EventDispatcher"] --> out["Reports and live data<br/>to FIX clients and browsers"]
 ```
 
 * Each symbol is a shard with its own lock and book, so different symbols match in parallel
@@ -71,8 +73,9 @@ failing to cancel another's order.
 * Events leave the matching path through a queue. Slow clients are disconnected rather than
   allowed to hold up the market.
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the exact order semantics, risk formulas,
-lock order, FIX tags and HTTP API, along with the trade-offs.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each part with flowcharts and gives the
+reason, the alternatives and the cost of every main design decision.
+[docs/PROTOCOLS.md](docs/PROTOCOLS.md) lists the FIX messages and the HTTP API.
 
 ## Performance
 
