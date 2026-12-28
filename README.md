@@ -2,9 +2,7 @@
 
 A working stock exchange in C++17: a multi-symbol matching engine with pre-trade risk
 checks, a FIX 4.2 gateway for trading clients, and a live trading terminal in the browser.
-It is one program with no services to install. It is tested on Linux. On Windows, the engine,
-simulator and dashboard server pass their tests when built with MinGW and run under Wine; the
-Visual Studio build, which adds FIX, has not been verified yet.
+It is one program with no services to install, and is built and tested on Linux and Windows.
 
 ![The trading terminal with a simulated market](docs/images/terminal.png)
 

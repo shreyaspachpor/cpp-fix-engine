@@ -396,8 +396,13 @@ class HostilePeerTest(unittest.TestCase):
         for start in (b"", b"8=FIX.4.2\x019=999999999\x01"):
             with self.subTest(start=start):
                 sock = self.connect()
-                with self.assertRaises(OSError):
+                started = time.monotonic()
+                try:
                     sock.sendall(start + b"A" * (64 << 20))
+                except OSError:
+                    pass  # cut off part way; Windows buffers it all and reports success
+                self.assertDropped(sock)
+                self.assertLess(time.monotonic() - started, 5, "only the logon limit applied")
                 self.assertServing()
 
     def test_connection_without_logon_is_closed(self):
