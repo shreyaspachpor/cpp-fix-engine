@@ -26,7 +26,8 @@ endif()
 
 function(exch_warnings target)
   if(MSVC)
-    target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
+    # C4324 only reports the padding that alignas adds, which is its purpose here.
+    target_compile_options(${target} PRIVATE /W4 /wd4324 /permissive- /utf-8)
     target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   else()
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
