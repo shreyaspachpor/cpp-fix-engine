@@ -5,13 +5,13 @@
 #include <quickfix/DataDictionary.h>
 #include <quickfix/DataDictionaryProvider.h>
 #include <quickfix/FieldConvertors.h>
-#include <quickfix/MessageCracker.h>
 #include <quickfix/MessageStore.h>
 #include <quickfix/Session.h>
 #include <quickfix/SessionSettings.h>
 #include <quickfix/ThreadedSocketAcceptor.h>
 #include <quickfix/fix42/MarketDataRequest.h>
 #include <quickfix/fix42/MarketDataRequestReject.h>
+#include <quickfix/fix42/MessageCracker.h>
 #include <quickfix/fix42/NewOrderSingle.h>
 #include <quickfix/fix42/OrderCancelReplaceRequest.h>
 #include <quickfix/fix42/OrderCancelRequest.h>
@@ -137,7 +137,7 @@ std::shared_ptr<FIX::DataDictionary> market_data_groups() {
 
 }  // namespace
 
-class FixGateway::Impl final : public FIX::Application, public FIX::MessageCracker {
+class FixGateway::Impl final : public FIX::Application, public FIX42::MessageCracker {
 public:
     Impl(Exchange& exchange, std::string config_path)
         : exchange_(exchange), config_path_(std::move(config_path)) {}
@@ -280,7 +280,7 @@ public:
 
     void fromApp(const FIX::Message& message, const FIX::SessionID& id) override {
         try {
-            crack(message, id);
+            crack(static_cast<const FIX42::Message&>(message), id);
         } catch (const FIX::Exception&) {
             throw;
         } catch (const std::exception& error) {
@@ -289,6 +289,8 @@ public:
                       << ": " << error.what() << std::endl;
         }
     }
+
+    using FIX42::MessageCracker::onMessage;  // the other types are refused as unsupported
 
     void onMessage(const FIX42::NewOrderSingle& message, const FIX::SessionID& id) override {
         NewOrderRequest request;
