@@ -1,0 +1,204 @@
+Hardens QuickFIX's threaded sockets against hostile or broken peers. Applied by
+cmake/ApplyPatch.cmake to the commit pinned in cmake/Dependencies.cmake.
+
+* An exception raised while handling a message (for example a logon with
+  HeartBtInt=99999999999) ended the process. It now ends that connection.
+* A peer could make the parser buffer data without limit. Unfinished messages are
+  now capped at 64 KiB.
+* A connection that never logged on held its thread, and its session if it had named one,
+  for ever. It now has 10 seconds.
+* disconnect() closed the socket, sometimes more than once, while the connection's thread
+  still used it. By then its number could belong to another client or an open file. Now
+  disconnect() only shuts the socket down, and it is closed once, after that thread.
+* One failed accept, such as at the open file limit, ended the listening thread, and with
+  it all further logons. It now tries again.
+* send() passed the full length again after a partial write, reading past the message.
+
+diff --git a/src/C++/Parser.h b/src/C++/Parser.h
+index b433ef06..efc83ba2 100644
+--- a/src/C++/Parser.h
++++ b/src/C++/Parser.h
+@@ -42,6 +42,7 @@ public:
+ 
+   void addToStream(const char *str, size_t len) { m_buffer.append(str, len); }
+   void addToStream(const std::string &str) { m_buffer.append(str); }
++  size_t pending() const { return m_buffer.size(); }
+ 
+ private:
+   std::string m_buffer;
+diff --git a/src/C++/ThreadedSocketAcceptor.cpp b/src/C++/ThreadedSocketAcceptor.cpp
+index 9ecc4e21..050562e1 100644
+--- a/src/C++/ThreadedSocketAcceptor.cpp
++++ b/src/C++/ThreadedSocketAcceptor.cpp
+@@ -140,11 +140,19 @@ void ThreadedSocketAcceptor::onStop() {
+     m_threads.clear();
+   }
+ 
++  // Closing is what ends an accept; a connection's thread still refers to its socket.
+   for (i = threads.begin(); i != threads.end(); ++i) {
+-    socket_close(i->first);
++    if (m_sockets.count(i->first)) {
++      socket_close(i->first);
++    } else {
++      shutdown(i->first, 2);
++    }
+   }
+   for (i = threads.begin(); i != threads.end(); ++i) {
+     thread_join(i->second);
++    if (!m_sockets.count(i->first)) {
++      socket_close(i->first);
++    }
+   }
+ }
+ 
+@@ -160,6 +168,7 @@ void ThreadedSocketAcceptor::removeThread(socket_handle s) {
+   if (i != m_threads.end()) {
+     thread_detach(i->second);
+     m_threads.erase(i);
++    socket_close(s);
+   }
+ }
+ 
+@@ -178,8 +187,16 @@ THREAD_PROC ThreadedSocketAcceptor::socketAcceptorThread(void *p) {
+   socket_getsockopt(s, SO_SNDBUF, sendBufSize);
+   socket_getsockopt(s, SO_RCVBUF, rcvBufSize);
+ 
+-  socket_handle socket = 0;
+-  while ((!pAcceptor->isStopped() && (socket = socket_accept(s)) != INVALID_SOCKET_HANDLE)) {
++  while (!pAcceptor->isStopped()) {
++    socket_handle socket = socket_accept(s);
++    if (socket == INVALID_SOCKET_HANDLE) {
++      // For example out of file descriptors, which passes. Do not stop listening.
++      if (!pAcceptor->isStopped()) {
++        process_sleep(0.1);
++      }
++      continue;
++    }
++
+     if (noDelay) {
+       socket_setsockopt(socket, TCP_NODELAY);
+     }
+@@ -210,6 +227,7 @@ THREAD_PROC ThreadedSocketAcceptor::socketAcceptorThread(void *p) {
+       if (!thread_spawn(&socketConnectionThread, info, thread)) {
+         delete info;
+         delete pConnection;
++        socket_close(socket);
+       } else {
+         pAcceptor->addThread(socket, thread);
+       }
+diff --git a/src/C++/ThreadedSocketConnection.cpp b/src/C++/ThreadedSocketConnection.cpp
+index 84f5ad24..c8db170c 100644
+--- a/src/C++/ThreadedSocketConnection.cpp
++++ b/src/C++/ThreadedSocketConnection.cpp
+@@ -31,6 +31,13 @@
+ #include "Utility.h"
+ 
+ namespace FIX {
++namespace {
++// A peer may not make us hold more than this of an unfinished message.
++const size_t MAX_PENDING_BYTES = 64 * 1024;
++// A connection must identify its session within this time.
++const std::chrono::seconds MAX_TIME_TO_LOGON(10);
++} // namespace
++
+ ThreadedSocketConnection::ThreadedSocketConnection(socket_handle s, Sessions sessions, Log *pLog)
+     : m_socket(s),
+       m_pLog(pLog),
+@@ -78,7 +85,7 @@ ThreadedSocketConnection::~ThreadedSocketConnection() {
+ bool ThreadedSocketConnection::send(const std::string &msg) {
+   ssize_t totalSent = 0;
+   while (totalSent < (int)msg.length()) {
+-    ssize_t sent = socket_send(m_socket, msg.c_str() + totalSent, msg.length());
++    ssize_t sent = socket_send(m_socket, msg.c_str() + totalSent, msg.length() - totalSent);
+     if (sent < 0) {
+       return false;
+     }
+@@ -99,7 +106,9 @@ bool ThreadedSocketConnection::connect() {
+ 
+ void ThreadedSocketConnection::disconnect() {
+   m_disconnect = true;
+-  socket_close(m_socket);
++  // The acceptor or initiator closes the socket when this connection's thread has ended.
++  // Its number could otherwise be in use again while that thread still refers to it.
++  shutdown(m_socket, 2);
+ }
+ 
+ bool ThreadedSocketConnection::read() {
+@@ -136,8 +145,19 @@ bool ThreadedSocketConnection::read() {
+     }
+ 
+     processStream();
++    if (m_disconnect) {
++      return false;
++    }
++    if (m_parser.pending() > MAX_PENDING_BYTES) {
++      throw std::runtime_error("Message too long");
++    }
++    if (!(m_pSession && m_pSession->isLoggedOn())
++        && std::chrono::steady_clock::now() - m_created > MAX_TIME_TO_LOGON) {
++      throw std::runtime_error("No logon received");
++    }
+     return true;
+-  } catch (SocketRecvFailed &e) {
++  } catch (std::exception &e) {
++    // Nothing may escape: this is the thread's outermost frame, so it would end the process.
+     if (m_disconnect) {
+       return false;
+     }
+diff --git a/src/C++/ThreadedSocketConnection.h b/src/C++/ThreadedSocketConnection.h
+index 23c20bc6..528c394f 100644
+--- a/src/C++/ThreadedSocketConnection.h
++++ b/src/C++/ThreadedSocketConnection.h
+@@ -29,6 +29,8 @@
+ #include "Parser.h"
+ #include "Responder.h"
+ #include "SessionID.h"
++#include <atomic>
++#include <chrono>
+ #include <map>
+ #include <set>
+ 
+@@ -79,7 +81,8 @@ private:
+   Parser m_parser;
+   Sessions m_sessions;
+   Session *m_pSession;
+-  bool m_disconnect;
++  std::atomic<bool> m_disconnect;
++  const std::chrono::steady_clock::time_point m_created = std::chrono::steady_clock::now();
+ #if _MSC_VER
+   fd_set m_fds;
+ #endif
+diff --git a/src/C++/ThreadedSocketInitiator.cpp b/src/C++/ThreadedSocketInitiator.cpp
+index d19cbc85..73f9c82b 100644
+--- a/src/C++/ThreadedSocketInitiator.cpp
++++ b/src/C++/ThreadedSocketInitiator.cpp
+@@ -116,11 +116,12 @@ void ThreadedSocketInitiator::onStop() {
+   }
+ 
+   for (i = threads.begin(); i != threads.end(); ++i) {
+-    socket_close(i->first);
++    shutdown(i->first, 2);
+   }
+ 
+   for (i = threads.begin(); i != threads.end(); ++i) {
+     thread_join(i->second);
++    socket_close(i->first);
+   }
+   threads.clear();
+ }
+@@ -177,6 +178,7 @@ void ThreadedSocketInitiator::doConnect(const SessionID &s, const Dictionary &d)
+         delete pair;
+         pConnection->disconnect();
+         delete pConnection;
++        socket_close(socket);
+         setDisconnected(s);
+       }
+     }
+@@ -196,6 +198,7 @@ void ThreadedSocketInitiator::removeThread(socket_handle s) {
+   if (i != m_threads.end()) {
+     thread_detach(i->second);
+     m_threads.erase(i);
++    socket_close(s);
+   }
+ }
+ 
