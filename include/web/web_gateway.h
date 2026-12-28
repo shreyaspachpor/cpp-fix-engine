@@ -18,7 +18,7 @@ struct WebConfig {
 };
 
 // Serves the dashboard, a JSON order API and a server-sent event stream.
-// Register it as an EventDispatcher sink. See docs/ARCHITECTURE.md for the API.
+// Register it as an EventDispatcher sink. See docs/PROTOCOLS.md for the API.
 class WebGateway final : public IExchangeListener {
 public:
     // simulator may be null.
