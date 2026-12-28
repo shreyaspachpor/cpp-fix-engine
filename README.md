@@ -1,164 +1,132 @@
-# FIX Trading Exchange & Matching Engine
+# FIX trading exchange
 
-A high-performance C++17 trading acceptor and price-time priority matching engine, combined with an interactive real-time Terminal UI (TUI) client for order entry and book visualization.
+A working stock exchange in C++17: a multi-symbol matching engine with pre-trade risk
+checks, a FIX 4.2 gateway for trading clients, and a live trading terminal in the browser.
+It is one program with no services to install. It is tested on Linux. On Windows, the engine,
+simulator and dashboard server pass their tests when built with MinGW and run under Wine; the
+Visual Studio build, which adds FIX, has not been verified yet.
 
-The system communicates over the industry-standard **FIX 4.2 protocol** to handle the full order lifecycle (New, Fill, Partial Fill, Cancel, Replace).
+![The trading terminal with a simulated market](docs/images/terminal.png)
 
----
+## Run it
 
-## Architecture & System Design
-
-```
-   +-----------------------------------------------------------+
-   |                      python TUI Client                    |
-   |   - Interactive Command Console (buy/sell/cancel/switch)  |
-   |   - Real-Time Order Book Depth & Active User Orders       |
-   +-----------------------------------------------------------+
-                                |
-                   FIX 4.2 TCP connection (Port 5001)
-                                |
-   +-----------------------------------------------------------+
-   |                     C++ FIX Acceptor                      |
-   |   - Session Manager (QuickFIX/C++: Logons & Heartbeats)   |
-   |   - Bidirectional ClOrdID <-> OrderID State Mapping       |
-   +-----------------------------------------------------------+
-                                |
-   +-----------------------------------------------------------+
-   |                      Matching Engine                      |
-   |   - Price-Time Priority Order Books (RELIANCE, INFY, TCS) |
-   |   - O(log N) price indexing, O(1) queue processing        |
-   +-----------------------------------------------------------+
-```
-
-### Key Technical Details
-
-* **Matching Logic**: Uses a Price-Time priority matching engine. Resting orders are indexed in sorted STL maps (`std::map<Price, std::deque<Order>>`) representing price levels, with double-ended queues handling FIFO execution priority.
-* **Bilateral Execution Reports**: When matches execute, the C++ acceptor maps internal Order IDs back to client ClOrdIDs and dispatches fill confirmations (`ExecutionReport` tags `31` and `32`) to both the buyer and seller sessions.
-* **Real-Time Order Book Synchronization**: The C++ acceptor maintains a list of all active sessions and broadcasts all order status transitions (New, Cancel, Replace, Fill) to all clients in real time. The Python clients use these broadcasts to dynamically display a unified public order book depth while keeping their local private order panel separated.
-* **Asynchronous Client Dashboard**: The Python TUI uses standard sockets (no third-party dependencies) and utilizes the Windows console `msvcrt` module to poll for user inputs character-by-character. If background execution updates or heartbeats arrive from the server, the client immediately updates the book view without interrupting your active typing.
-* **Heartbeat Verification**: Real-time interceptors print inbound/outbound heartbeat events in the server console to verify connection lifecycles.
-
----
-
-## Project Structure
+You need CMake 3.16+, Git and a C++17 compiler (GCC, Clang or Visual Studio 2022). CMake
+downloads and builds everything else. The first build takes a few minutes, mostly QuickFIX.
 
 ```
-trading_system/
-├── apps/
-│   ├── exchange_fix_main.cpp  # C++ FIX Server Entrypoint
-│   └── fix_tui_client.py      # Python TUI Dashboard Client
-├── config/
-│   └── fix_session.cfg        # QuickFIX Acceptor Session Profile
-├── include/
-│   ├── core/                  # OMS, Order, Trade interfaces
-│   ├── fix/                   # C++ FIX Acceptor Application class
-│   └── matching/              # OrderBook matching structures
-├── src/
-│   ├── fix/                   # Inbound Message Crackers & Outbound Reports
-│   └── matching/              # Order Book Priority execution
-└── run_demo.bat               # Windows One-Click Demo Script
+scripts/run_demo.sh        # Linux
+scripts\run_demo.bat       # Windows
 ```
 
----
+This builds the server, starts it with a simulated market and opens
+<http://127.0.0.1:8080>. With Docker instead:
 
-## Building the Project
-
-The workspace is configured for **MSVC Release** builds (using MSVC is required to link against the compiled `quickfix.lib` static library on Windows).
-
-Run the following commands in your terminal to build:
-
-```powershell
-# Generate MSVC build files
-cmake -B build_msvc -G "Visual Studio 17 2022"
-
-# Build executable in Release configuration
-cmake --build build_msvc --config Release
+```
+docker build -t fix-exchange .
+docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5001:5001 fix-exchange
 ```
 
-The compiled binaries will be located in `build_msvc/Release/`:
-* `exchange_fix.exe`: The FIX acceptor trading server.
-* `exchange_benchmark.exe`: High-performance matching engine benchmarking executable.
+## See it work over FIX
 
----
+With the server running, in a second terminal (Python 3.9+, nothing to install):
 
-## Performance Benchmarking & Profiling
-
-To profile the core matching engine's throughput and tail latencies under peak load, you can run the offline benchmarking target:
-
-```powershell
-.\build_msvc\Release\exchange_benchmark.exe
+```
+python clients/demo.py --pause      # guided tour, checks every step
+python clients/terminal.py CLIENT1  # trade by hand; open more as CLIENT, CLIENT2, CLIENT3
 ```
 
-This executable pre-allocates **1,000,000 randomized limit orders** (BUY/SELL, varying sizes/prices) and processes them sequentially. It bypasses TCP sockets and network serialization overhead to measure the raw, isolated latency of the C++ OMS and Matching Engine.
+The tour uses two FIX sessions to show a partial fill, a multi-level sweep with its average
+price, replace, cancel, a risk refusal, fill-or-kill, self-trade prevention and one client
+failing to cancel another's order.
 
-Under an MSVC Release build, the benchmark yields:
-- **Throughput**: ~780,000+ orders/sec (0.78M orders/sec)
-- **Median (p50) Latency**: ~800 ns
-- **99th Percentile Latency**: ~2,700 ns (~2.7 µs)
+## What it does
 
----
+* **Matching:** price-time priority; limit and market orders; day, immediate-or-cancel and
+  fill-or-kill; replace that keeps queue priority when only the size goes down; self-trade
+  prevention.
+* **Risk before matching:** circuit limits, order size and value, position limit, account
+  exposure and VaR + ELM margin, all counting open orders.
+* **FIX 4.2:** orders, cancels, replaces, private execution reports, and market data as a
+  snapshot plus incremental updates with no gap between them.
+* **Accounts:** live positions, average cost, realised and unrealised P&L.
+* **Recovery:** a checksummed command journal rebuilds books, orders and positions after a
+  restart (`--journal exchange.journal`).
+* **Trading terminal:** a heatmap of resting orders over time, candles with volume, the order
+  book, an order ticket, and open orders, history and positions. Orders can be edited and
+  cancelled in place. Plain JavaScript with no build step; dark and light themes.
+* **Simulated market:** two market makers and a taker, with pause and speed controls.
 
-## Running the System
+## Design in brief
 
-You can run the exchange in either **Single-Session** (the default demo loop) or **Multi-Session Concurrent Mode** (allowing multiple independent client terminals to trade concurrently).
-
----
-
-### Option 1: Single-Session Demo (One-Click)
-
-For a quick demonstration of the TUI console on Windows, run the batch script at the project root:
-
-```powershell
-.\run_demo.bat
+```mermaid
+flowchart LR
+    fix["FIX clients"] --> fg["FixGateway"] --> ex["Exchange<br/>risk, then matching"]
+    br["Browser"] --> wg["WebGateway"] --> ex
+    sim["MarketSimulator"] --> ex
+    ex --> j[("Journal")]
+    ex --> d["EventDispatcher"] --> out["Reports and live data<br/>to FIX clients and browsers"]
 ```
 
-This will:
-1. Start the **C++ FIX Acceptor Server** in a minimized console window (`FIX EXCHANGE SERVER`).
-2. Pre-populate mock order book depth for three active tickers (`RELIANCE`, `INFY`, `TCS`).
-3. Launch the **Interactive TUI Console** as client `CLIENT` in your active terminal.
+* Each symbol is a shard with its own lock and book, so different symbols match in parallel
+  and one symbol's events stay strictly ordered.
+* Prices are integers, so price levels compare exactly.
+* A cancel finds its order through a hash index and unlinks it without scanning the queue.
+* Events leave the matching path through a queue. Slow clients are disconnected rather than
+  allowed to hold up the market.
 
----
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each part with flowcharts and gives the
+reason, the alternatives and the cost of every main design decision.
+[docs/PROTOCOLS.md](docs/PROTOCOLS.md) lists the FIX messages and the HTTP API.
 
-### Option 2: Multi-Session Concurrent Mode (Concurrently Trade Multiple Symbols)
+## Performance
 
-The exchange server supports dynamic per-symbol locking and multi-session capabilities on port `5001`. You can launch multiple distinct client windows to trade separate symbols concurrently or trade against each other:
+Measured with `exchange_benchmark` on a 4-vCPU cloud VM (GCC 13, Release). This is the full
+in-process path: validation, risk, matching and event construction, without journal or network.
 
-1. **Start the C++ Acceptor Server**:
-   ```powershell
-   .\build_msvc\Release\exchange_fix.exe
-   ```
+| Mixed adds, cancels and aggressive orders, one symbol, 1M requests | |
+|---|---|
+| Latency p50 / p90 / p99 / p99.9 | 1.2 / 2.6 / 4.6 / 19.7 µs |
+| Throughput, one thread | 0.53 M requests/s |
 
-2. **Launch Client Session 1 (`CLIENT`)**:
-   Open a separate command prompt window and run:
-   ```powershell
-   python apps/fix_tui_client.py CLIENT
-   ```
-   *Note: Running without arguments also defaults to `CLIENT`.*
+| Threads, one symbol each | Throughput | Speed-up | Ceiling: a separate exchange per thread |
+|---|---|---|---|
+| 1 | 0.89 M/s | 1.00x | 1.00x |
+| 2 | 1.58 M/s | 1.76x | 1.78x |
+| 4 | 2.81 M/s | 3.15x | 3.25x |
 
-3. **Launch Client Session 2 (`CLIENT1`)**:
-   Open another command prompt window and run:
-   ```powershell
-   python apps/fix_tui_client.py CLIENT1
-   ```
+The last column shows what the machine itself allows, so symbols barely contend. A cancel
+takes 0.5 µs with 1,000 orders queued at the price and 1.4 µs with 100,000: the work is
+constant, and the difference is most likely cache misses.
 
-4. **Launch Client Session 3 (`CLIENT2`)**:
-   Open another command prompt window and run:
-   ```powershell
-   python apps/fix_tui_client.py CLIENT2
-   ```
+The dashboard shows live latency, which reads higher (around 10 µs at the median) than the
+benchmark. At a few hundred requests a second the CPU sleeps between orders and caches go
+cold, and each request also wakes the event thread.
 
-#### Concurrency & Routing Mechanics:
-* **Dynamic Per-Ticker Locks**: Transactions on `RELIANCE` (Session 1) and `INFY` (Session 2) run in parallel on different CPU threads without interfering with each other or causing mutex wait contention.
-* **Bilateral Match Updates**: If client `CLIENT` submits a `buy 100 120.00` on `RELIANCE` and client `CLIENT1` submits a `sell 100 120.00` on `RELIANCE`, the matching engine will pair them up and route the buy fill report back to `CLIENT`'s console, and the sell fill report back to `CLIENT1`'s console.
+## Tests
 
----
+```
+cmake -B build
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
 
-### Client Console Commands
+Unit tests cover the book, risk, exchange, journal, simulator and HTTP API. They include a
+randomised comparison of the order book with a simple reference model, and a multithreaded
+stress test that checks no shares are created or lost. End-to-end tests start the real server
+and trade with it over FIX, and also attack it with malformed and excessive input. CI builds
+with GCC, Clang and MSVC, and runs the unit tests under address, undefined-behaviour and thread
+sanitizers.
 
-Use the following commands inside any active TUI console:
+## Limits
 
-* **`buy <qty> <price>`** / **`sell <qty> <price>`**: Submits a limit order for the active symbol.
-* **`cancel <order_id>`**: Cancels a resting order (e.g. `cancel USR-0001`).
-* **`switch <symbol>`**: Switches the visible dashboard view (e.g. `switch INFY` to view INFY's order book).
-* **`r`**: Force-refreshes the layout.
-* **`q`**: Closes the client connection and exits.
+This is a portfolio project, not a production venue. There is no authentication beyond the FIX
+CompID. The dashboard is reachable only from this machine by default, but QuickFIX accepts FIX
+connections on every network interface, so keep port 5001 behind a firewall. Used order IDs stay
+in memory until restart, about 200 MB an hour with the simulated market running. The journal is
+written in the background, so a crash can lose the last few milliseconds. Resend requests get a
+gap fill instead of the original messages.
+
+## Licence
+
+[MIT](LICENSE). QuickFIX, cpp-httplib, nlohmann/json and GoogleTest are fetched at build time
+under their own licences. IBM Plex Sans is bundled under the SIL Open Font License.

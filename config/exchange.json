@@ -1,0 +1,19 @@
+{
+  "instruments": [
+    { "symbol": "RELIANCE", "tick_size": 0.05, "reference_price": 1400.00, "lower_circuit": 1260.00, "upper_circuit": 1540.00, "var_rate": 0.15, "elm_rate": 0.05 },
+    { "symbol": "INFY", "tick_size": 0.05, "reference_price": 1500.00, "lower_circuit": 1350.00, "upper_circuit": 1650.00, "var_rate": 0.12, "elm_rate": 0.04 },
+    { "symbol": "TCS", "tick_size": 0.05, "reference_price": 3200.00, "lower_circuit": 2880.00, "upper_circuit": 3520.00, "var_rate": 0.12, "elm_rate": 0.04 }
+  ],
+  "default_limits": {
+    "max_order_qty": 10000,
+    "max_order_notional": 5000000,
+    "max_position": 25000,
+    "max_account_notional": 20000000,
+    "available_margin": 5000000
+  },
+  "account_limits": {
+    "SIM-MM1": { "max_order_qty": 0, "max_order_notional": 0, "max_position": 0, "max_account_notional": 0, "available_margin": 0 },
+    "SIM-MM2": { "max_order_qty": 0, "max_order_notional": 0, "max_position": 0, "max_account_notional": 0, "available_margin": 0 },
+    "SIM-FLOW": { "max_order_qty": 0, "max_order_notional": 0, "max_position": 0, "max_account_notional": 0, "available_margin": 0 }
+  }
+}
