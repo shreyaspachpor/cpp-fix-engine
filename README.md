@@ -2,8 +2,9 @@
 
 A working stock exchange in C++17: a multi-symbol matching engine with pre-trade risk
 checks, a FIX 4.2 gateway for trading clients, and a live trading terminal in the browser.
-It is one program with no services to install. It is tested on Linux and written to run on
-Windows too, though the Windows build has not been verified yet.
+It is one program with no services to install. It is tested on Linux. On Windows, the engine,
+simulator and dashboard server pass their tests when built with MinGW and run under Wine; the
+Visual Studio build, which adds FIX, has not been verified yet.
 
 ![The trading terminal with a simulated market](docs/images/terminal.png)
 
@@ -112,16 +113,18 @@ ctest --test-dir build -C Release --output-on-failure
 Unit tests cover the book, risk, exchange, journal, simulator and HTTP API. They include a
 randomised comparison of the order book with a simple reference model, and a multithreaded
 stress test that checks no shares are created or lost. End-to-end tests start the real server
-and trade with it over FIX. CI builds with GCC, Clang and MSVC, and runs the unit tests under
-address, undefined-behaviour and thread sanitizers.
+and trade with it over FIX, and also attack it with malformed and excessive input. CI builds
+with GCC, Clang and MSVC, and runs the unit tests under address, undefined-behaviour and thread
+sanitizers.
 
 ## Limits
 
-This is a portfolio project, not a production venue. There is no authentication beyond the
-FIX CompID. The dashboard is reachable only from this machine by default, but QuickFIX accepts
-FIX connections on every network interface, so keep port 5001 behind a firewall. Closed orders stay
-in memory until restart. The journal is written in the background, so a crash can lose the
-last few milliseconds. Resend requests get a gap fill instead of the original messages.
+This is a portfolio project, not a production venue. There is no authentication beyond the FIX
+CompID. The dashboard is reachable only from this machine by default, but QuickFIX accepts FIX
+connections on every network interface, so keep port 5001 behind a firewall. Used order IDs stay
+in memory until restart, about 200 MB an hour with the simulated market running. The journal is
+written in the background, so a crash can lose the last few milliseconds. Resend requests get a
+gap fill instead of the original messages.
 
 ## Licence
 

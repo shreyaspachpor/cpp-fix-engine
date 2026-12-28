@@ -57,10 +57,7 @@ SocketHandle SocketHandle::of_current_connection(FIX::ThreadedSocketAcceptor& ac
         return SocketHandle(WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO,
                                        &info, 0, WSA_FLAG_OVERLAPPED));
 #else
-        // Keep clear of low numbers: after a logout QuickFIX polls its closed descriptor
-        // once more, and must not find ours there.
-        const int high = fcntl(socket, F_DUPFD_CLOEXEC, 200);
-        return SocketHandle(high >= 0 ? high : dup(socket));
+        return SocketHandle(fcntl(socket, F_DUPFD_CLOEXEC, 0));
 #endif
     }
     return SocketHandle();

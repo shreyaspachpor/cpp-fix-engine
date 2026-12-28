@@ -11,6 +11,11 @@ import time
 import unittest
 from pathlib import Path
 
+try:
+    import resource
+except ImportError:
+    resource = None  # Windows
+
 ROOT = Path(__file__).resolve().parents[2]
 CLIENTS = ROOT / "clients"
 sys.path.insert(0, str(CLIENTS))
@@ -349,6 +354,75 @@ class SessionTest(Base):
         while states.count(True) < 2 and time.monotonic() < deadline:
             time.sleep(0.05)
         self.assertEqual(states[:3], [True, False, True])
+
+
+class HostilePeerTest(unittest.TestCase):
+    """Raw sockets that break the protocol. The server drops them and keeps serving others."""
+
+    def connect(self):
+        sock = socket.create_connection(("127.0.0.1", shared.port), timeout=15)
+        self.addCleanup(sock.close)
+        return sock
+
+    def send_logon(self, sock, interval):
+        sock.sendall(fixlib.encode("A", [
+            (49, ACCOUNTS[2]), (56, "EXCHANGE"), (34, 1), (52, fixlib.utc_timestamp()), (98, 0),
+            (108, interval), (141, "Y")]))
+
+    def assertDropped(self, sock):
+        try:
+            while sock.recv(4096):
+                pass
+        except socket.timeout:
+            self.fail("the connection is still open")
+        except OSError:
+            pass  # reset instead of closed
+
+    def assertServing(self):
+        self.assertIsNone(shared.process.poll(), "the server died")
+        client = Client(ACCOUNTS[2], shared.port)
+        self.assertTrue(client.session.connected)
+        client.session.close()
+
+    def test_unusable_heartbeat_interval_is_refused(self):
+        for interval in ("99999999999", "-1", "1.5", "abc"):
+            with self.subTest(interval=interval):
+                sock = self.connect()
+                self.send_logon(sock, interval)
+                self.assertDropped(sock)
+                self.assertServing()
+
+    def test_endless_message_is_cut_off(self):
+        for start in (b"", b"8=FIX.4.2\x019=999999999\x01"):
+            with self.subTest(start=start):
+                sock = self.connect()
+                with self.assertRaises(OSError):
+                    sock.sendall(start + b"A" * (64 << 20))
+                self.assertServing()
+
+    def test_connection_without_logon_is_closed(self):
+        silent = self.connect()
+        malformed = self.connect()
+        self.send_logon(malformed, "")  # rejected, but names an account and so holds its session
+        started = time.monotonic()
+        self.assertDropped(silent)
+        self.assertGreater(time.monotonic() - started, 5)
+        self.assertDropped(malformed)
+        self.assertServing()
+
+    @unittest.skipUnless(hasattr(resource, "prlimit"), "needs Linux's prlimit")
+    def test_logons_work_again_after_running_out_of_descriptors(self):
+        server = Server()
+        self.addCleanup(server.stop)
+        in_use = len(os.listdir(f"/proc/{server.process.pid}/fd"))
+        resource.prlimit(server.process.pid, resource.RLIMIT_NOFILE, (in_use + 5, in_use + 5))
+        flood = [socket.create_connection(("127.0.0.1", server.port)) for _ in range(20)]
+        time.sleep(0.5)
+        for sock in flood:
+            sock.close()
+        client = Client(ACCOUNTS[0], server.port)
+        self.assertTrue(client.session.connected)
+        client.session.close()
 
 
 class ScriptTest(unittest.TestCase):
